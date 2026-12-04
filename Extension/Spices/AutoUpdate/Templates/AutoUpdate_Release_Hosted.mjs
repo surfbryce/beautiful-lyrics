@@ -150,14 +150,32 @@ let cameFromReload = false
 
 // Now handle receiving our version updates
 {
-	const GetLatestVersion = () => (
+	// Only one check (or retry chain) runs at a time, and failures back off up to the interval
+	const CheckInterval = (1000 * 60 * 15)
+	let checkPending = false, retryDelay = 1000
+	const GetLatestVersion = () => {
+		if (checkPending) {
+			return
+		}
+		checkPending = true
+
 		fetch(LatestVersionURL)
 		.then(response => response.text())
-		.then(version => UpdateVersion(version))
-		.catch(() => setTimeout(GetLatestVersion, 1000))
-	)
+		.then(
+			version => {
+				UpdateVersion(version)
+				checkPending = false, retryDelay = 1000
+			}
+		)
+		.catch(
+			() => {
+				setTimeout(() => (checkPending = false, GetLatestVersion()), retryDelay)
+				retryDelay = Math.min((retryDelay * 2), CheckInterval)
+			}
+		)
+	}
 	GetLatestVersion()
-	setInterval(GetLatestVersion, (1000 * 60 * 15))
+	setInterval(GetLatestVersion, CheckInterval)
 
 	if ((cameFromReload === false) && (ForceToVersion !== undefined)) {
 		setTimeout(() => UpdateVersion(ForceToVersion), (1000 * 10))
